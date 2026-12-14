@@ -64,22 +64,22 @@ dialog .row button{padding:10px}
 .admin .cta{margin-bottom:14px}
 .custom:before,.custom:after{display:none}
 button:disabled{opacity:.35}
-dialog{overflow-wrap:anywhere}.gallery{display:flex;overflow:auto;scroll-snap-type:x mandatory}.gallery figure{flex:0 0 100%;scroll-snap-align:center}.gallery figure.custom{aspect-ratio:1}.gallery+small{display:block;text-align:center;margin:8px}dialog .row{flex-wrap:wrap}</style>
-<header><strong>Lune</strong><button aria-label="Поиск" onclick="q.hidden=!q.hidden;q.value='';render();q.focus()"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg></button><button id=fav aria-label="Избранное" onclick="only=!only;cat=0;render()"></button><button onclick="basket()" aria-label="Корзина"><svg viewBox="0 0 24 24"><path d="M4 8h16l1 13H3ZM8 10V6a4 4 0 018 0v4"/></svg> <span id=count></span></button></header>
+dialog{overflow-wrap:anywhere}.gallery{display:flex;overflow:auto;scroll-snap-type:x mandatory}.gallery figure{flex:0 0 100%;scroll-snap-align:center}.gallery figure.custom{aspect-ratio:1}.gallery+small{display:block;text-align:center;margin:8px}dialog .row{flex-wrap:wrap}#announcement{background:#f2f2ef;padding:12px 14px;border-radius:12px;margin:12px 0;overflow-wrap:anywhere}body .cta,dialog button.on{background:var(--tone,#22241f)!important;color:var(--ink,white)!important}header strong{font-size:clamp(23px,7vw,40px)}#title{overflow-wrap:anywhere}nav .on{border-color:var(--tone,#22241f)!important}</style>
+<header><strong>Lune</strong><button aria-label="Поиск" onclick="q.hidden=!q.hidden;q.value='';render();q.focus()"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg></button><button id=fav aria-label="Избранное" onclick="only=!only;cat=0;render()"></button><button onclick="basket()" aria-label="Корзина"><svg viewBox="0 0 24 24"><path d="M4 8h16l1 13H3ZM8 10V6a4 4 0 018 0v4"/></svg> <span id=count></span></button></header><div id="announcement" hidden></div>
 <div class=row><h1 id=title></h1><label class=sort><svg viewBox="0 0 24 24"><path d="M7 20V4m-4 4 4-4 4 4m6-4v16m-4-4 4 4 4-4"/></svg><select id=sorter onchange="render()" aria-label="Сортировка"><option>По умолчанию</option><option>Сначала дешевле</option><option>Сначала дороже</option></select></label></div>
 <input hidden id=q placeholder="Найти вещь" oninput="render()"><nav id=tabs></nav><main id=grid></main><footer>Мушка · Lune</footer><dialog id=panel></dialog>
 <script async onload="window.Telegram?.WebApp?.ready()" src="https://telegram.org/js/telegram-web-app.js"></script><script>
 let items=[['Футболка оверсайз',890,1,'Голубой'],['Джинсы широкие',2490,2,'Синий'],['Худи оверсайз',1790,3,'Ванильный'],['Кардиган на молнии',2190,4,'Графит'],['Базовая футболка',690,1,'Белый'],['Джинсы прямые',2290,2,'Чёрный'],['Свитшот',1490,3,'Пыльная роза'],['Джемпер с косами',1990,4,'Молочный']]
 const heart='<svg viewBox="0 0 24 24"><path d="M12 21L3 12C-2 5 7 0 12 6C17 0 26 5 21 12Z"/></svg>'
 const shopID=new URLSearchParams(location.search).get('shop')||'lune';if(!/^[a-z][a-z0-9-]{2,28}$/.test(shopID))throw Error('Адрес');const endpoint='https://qcektqxilhuwllorydgc.supabase.co/functions/v1/mushka/'+shopID+'/'
-let cat=0,only=false,likes=JSON.parse(localStorage[shopID+'-likes']||'[]'),cart=JSON.parse(localStorage[shopID+'-cart']||'{}')
+let prefs={};let cat=0,only=false,likes=JSON.parse(localStorage[shopID+'-likes']||'[]'),cart=JSON.parse(localStorage[shopID+'-cart']||'{}')
 const rub=n=>n.toLocaleString('ru')+' ₽',pic=i=>items[i]?.[6]?`<figure class=custom style="background:#eee url(${items[i][6]}) center/contain no-repeat"></figure>`:`<figure style="background-position:${i%4*100/3}% ${i<4?0:100}%"></figure>`
 function render(){
 localStorage[shopID+'-likes']=JSON.stringify(likes);localStorage[shopID+'-cart']=JSON.stringify(cart)
 count.textContent=Object.values(cart).reduce((a,b)=>a+b,0)||''
 fav.innerHTML=heart;fav.className=only?'on':''
-document.getElementById('title').textContent=only?'Избранное':'Коллекция'
-tabs.innerHTML=['Все','Футболки','Джинсы','Худи','Трикотаж'].map((t,i)=>`<button class="${cat===i?'on':''}" onclick="cat=${i};render()">${t}</button>`).join('')
+document.getElementById('title').textContent=only?'Избранное':(prefs.headline||'Коллекция')
+tabs.innerHTML=[{id:0,name:'Все'},...(prefs.categories||categories.slice(1).map((name,i)=>({name,id:i+1})))].map(({id,name})=>`<button class="${cat===id?'on':''}" onclick="cat=${id};render()">${safe(name)}</button>`).join('')
 grid.innerHTML=Object.keys(items).map(Number).reverse().filter(i=>!items[i][5]&&(!cat||items[i][2]===cat)&&(!only||likes.includes(i))&&[items[i][0],items[i][3]].join(' ').toLowerCase().includes(q.value.trim().toLowerCase())).sort((a,b)=>(items[a][1]-items[b][1])*[0,1,-1][sorter.selectedIndex]).map(i=>`<article><button onclick="product(${i})">${pic(i)}<span>${safe(items[i][0])}</span><b>${rub(items[i][1])}</b></button><button aria-label="В избранное" class="heart ${likes.includes(i)?'liked':''}" onclick="toggleLike(${i})">${heart}</button></article>`).join('')||'<p>Здесь пока пусто</p>'
 }
 function toggleLike(i){likes=likes.includes(i)?likes.filter(x=>x!==i):[...likes,i];render()}
@@ -87,7 +87,7 @@ function show(html){panel.innerHTML='<button class=close aria-label="Закры�
 function product(i,s=''){let [name,price,c,color]=items[i];show(`${gallery(i)}<h2>${safe(name)}</h2>${rub(price)} · ${safe(color)}<p>Размер</p><div class=row>${sizes(i).map(x=>`<button ${left(i,x)?"":"disabled"} class="${s==x?'on':''}" onclick="product(${i},'${x}')">${x}</button>`).join('')}</div><button class=cta ${s?'':'disabled style="opacity:.45"'} onclick="changeQty('${i}-${s}',1)">${s?'Добавить в корзину':'Выберите размер'}</button>`)}
 function changeQty(k,n){let [idx,size]=k.split("-");if(n>0&&left(idx,size)<=(cart[k]||0))return alert("Больше нет в наличии");cart[k]=(cart[k]||0)+n;if(!cart[k])delete cart[k];render();basket()}
 function basket(){if(!loaded)return alert("Дождитесь загрузки каталога");let total=0;show('<h2>Корзина</h2>'+Object.entries(cart).map(([k,n])=>{let [i,s]=k.split('-');total+=items[i][1]*n;return `<div class=row>${pic(i)}<div class=grow>${safe(items[i][0])}<br><small>${s} · ${rub(items[i][1]*n)}</small></div><button onclick="changeQty('${k}',-1)">−</button>${n}<button onclick="changeQty('${k}',1)">+</button></div>`}).join('')+(total?`<b>Итого ${rub(total)}</b><button class=cta onclick="checkout(${total})">Оформить заказ</button>`:'<p>Корзина пуста</p>')+'<button style="width:100%;margin-top:10px" onclick="panel.close()">Продолжить покупки</button>')}
-function checkout(total){show(`<h2>Оформление</h2><p>Контакты и состав заказа будут переданы продавцу через Telegram. Оплата напрямую продавцу после подтверждения.<br>${[db.contact,db.delivery,db.payment].map(safe).join(" ")}</p><form onsubmit="finish(event)"><input required pattern=".*\\S.*" placeholder="Имя" maxlength="60"><input required placeholder="Телефон или @username" maxlength="60" minlength=5><select onchange="this.nextElementSibling.hidden=!this.selectedIndex;this.nextElementSibling.required=!!this.selectedIndex"><option>Самовывоз</option><option>Доставка · тариф отдельно</option></select><input hidden placeholder="Адрес доставки" maxlength="180"><button class=cta>Отправить заказ · ${rub(total)}</button></form><button onclick="basket()">Назад</button>`)}
+function checkout(total){show(`<h2>Оформление</h2><p>Контакты и состав заказа будут переданы продавцу через Telegram. Оплата напрямую продавцу после подтверждения.<br>${[db.contact,db.delivery,db.payment].filter(Boolean).map(safe).join("<br>")}</p><form onsubmit="finish(event)"><input required pattern=".*\\S.*" placeholder="Имя" maxlength="60"><input required placeholder="Телефон или @username" maxlength="60" minlength=5><select onchange="this.nextElementSibling.hidden=!this.selectedIndex;this.nextElementSibling.required=!!this.selectedIndex"><option>Самовывоз</option><option>Доставка · тариф отдельно</option></select><input hidden placeholder="Адрес доставки" maxlength="180"><button class=cta>Отправить заказ · ${rub(total)}</button></form><button onclick="basket()">Назад</button>`)}
 const db={goods:items,contact:"",delivery:"",payment:""}
 items=[]
 const categories=['Все','Футболки','Джинсы','Худи','Трикотаж'], statuses=['Новый','Принят','Отправлен','Завершён','Отменён']
@@ -131,12 +131,22 @@ async function refreshCatalog(){
   document.querySelector('header strong').textContent=response.name
   document.title=response.name+' · Мушка'
   if(panel.open)return
+  const before=JSON.stringify(prefs)
+  prefs=response.prefs||{}
+  if(!prefs.categories?.some(c=>c.id===cat))cat=0
+  const ad=document.getElementById('announcement')
+  ad.hidden=!prefs.announcement;ad.textContent=prefs.announcement||''
+  for(const field of ['delivery','payment','contact'])db[field]=prefs[field]||''
+  const tone=prefs.accent||'#22241f'
+  const [red,green,blue]=tone.slice(1).match(/../g).map(x=>parseInt(x,16))
+  document.body.style.setProperty('--tone',tone)
+  document.body.style.setProperty('--ink',red*.299+green*.587+blue*.114>155?'#151515':'white')
   const next={}
   for(const a of rows){
    const photos=a.photos.filter(f=>/^[a-f0-9-]+\.jpg$/.test(f)).map(f=>base+'/storage/v1/object/public/mushka-photos/'+f)
    next[a.id]=[a.name,a.price,a.category,a.color,a.stock,false,photos[0],photos]
   }
-  if(loaded&&JSON.stringify(items)===JSON.stringify(next))return
+  if(loaded&&before===JSON.stringify(prefs)&&JSON.stringify(items)===JSON.stringify(next))return
   items=next
   for(const k in cart){
    const [id,size]=k.split('-')
