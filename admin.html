@@ -219,6 +219,17 @@ function editTracking(id){
  <small>${o.tracking?'Чтобы удалить номер, очистите поле и сохраните.':'После сохранения номер появится у покупателя в «Моих заказах».'}</small>`,
  v=>call('tracking',{id,number:v.number,carrier:v.carrier}))
 }
+function changeOrderStatus(id){
+ const o=data.orders.find(x=>x.id===id)
+ if(!o?.nextStage)return
+ const label=o.nextStage==='shipped'?'Отправлен':'Готов к самовывозу'
+ form('Изменить статус',`<p>Заказ № ${esc(id)}</p><p><strong>${label}</strong></p><p>Бот сообщит покупателю об изменении.</p>`,async()=>{
+  const result=await call('fulfillment',{id,stage:o.nextStage})
+  if(result.changed&&!result.notified){
+   alert('Статус обновлён. Бот не смог отправить сообщение. Новый статус доступен покупателю в «Моих заказах».')
+  }
+ },'Сохранить статус')
+}
 
 const view=new URLSearchParams(location.search).get('view')||'seller'
 const platform=view==='owner'
@@ -261,7 +272,7 @@ function period(){
 }
 function preview(id){
  const u=new URL('index.html',location.href)
- u.search='?shop='+id+'&v=9&preview=1'
+ u.search='?shop='+id+'&v=10&preview=1'
  if(demo)return toast('Предпросмотр витрины доступен в Telegram')
  if(tg?.openLink)tg.openLink(u.href)
  else window.open(u.href,'_blank','noopener')
@@ -301,8 +312,8 @@ function render(){
     return `<div class="row"><button class="plain grow" onclick="filterProducts('all',${c.id})"><strong>${esc(c.name)}</strong><small>Товаров · ${rows.length} &nbsp; Остаток · ${rows.reduce((v,r)=>v+units(r),0)} шт.</small></button><button aria-label="Изменить ${esc(c.name)}" onclick="categoryEditor(${i})">Изменить</button></div>`
    }).join('')
  }else if(tab===3){
-  main.innerHTML=`<div class="tool"><h1>Заказы</h1>${period()}</div>${ordersSummary()}<p class="muted">Суммы по принятым заказам. Оплата напрямую продавцу. Принять или отклонить можно в чате с ботом.</p>
-   <div class="filter"><input type="search" placeholder="Номер или товар" value="${esc(orderQuery)}" oninput="orderQuery=this.value;ordersList()"><select id="orderStatus" onchange="statusFilter=this.value;ordersList()"><option value="">Все статусы</option><option value="новый">Новые</option><option value="принят">Приняты</option><option value="отклонён">Отклонены</option></select></div><div id="orderRows"></div><button class="wide" onclick="load()">Обновить</button>`
+  main.innerHTML=`<div class="tool"><h1>Заказы</h1>${period()}</div>${ordersSummary()}<p class="muted">Суммы по принятым заказам. Оплата напрямую продавцу. Принять или отклонить можно в чате с ботом. Чтобы отметить отправку или готовность к выдаче, откройте заказ ниже.</p>
+   <div class="filter"><input type="search" placeholder="Номер или товар" value="${esc(orderQuery)}" oninput="orderQuery=this.value;ordersList()"><select id="orderStatus" onchange="statusFilter=this.value;ordersList()"><option value="">Все статусы</option><option value="новый">Новые</option><option value="принят">Все принятые</option><option value="отправлен">Отправлены</option><option value="готов к самовывозу">Готовы к самовывозу</option><option value="отклонён">Отклонены</option></select></div><div id="orderRows"></div><button class="wide" onclick="load()">Обновить</button>`
   $('orderStatus').value=statusFilter;ordersList()
  }else{
   main.innerHTML='<div class="tool"><h1>Настройки</h1></div>'+
@@ -311,10 +322,12 @@ function render(){
  }
 }
 function ordersList(){
- const rows=visibleOrders().filter(o=>(!statusFilter||statusFilter===o.status)&&(o.id+' '+o.body).toLowerCase().includes(orderQuery.trim().toLowerCase()))
- $('orderRows').innerHTML=rows.map(o=>`<details><summary>№ ${esc(o.id)} · ${esc(o.status)} · ${rub(o.total)}<small>${new Date(o.created).toLocaleString('ru-RU')}</small></summary><p class="pre">${esc(o.body)}</p>
+ const rows=visibleOrders().filter(o=>(!statusFilter||(statusFilter==="принят"?o.status==="принят":statusFilter===(o.displayStatus||o.status)))&&(o.id+' '+o.body).toLowerCase().includes(orderQuery.trim().toLowerCase()))
+ $('orderRows').innerHTML=rows.map(o=>`<details><summary>№ ${esc(o.id)} · ${esc(o.displayStatus||o.status)} · ${rub(o.total)}<small>${new Date(o.created).toLocaleString('ru-RU')}</small></summary><p class="pre">${esc(o.body)}</p>
  ${o.tracking?'<p>Трек-номер · '+esc(o.tracking.number)+'</p>':''}
- ${o.canTrack?'<button type="button" data-order="'+esc(o.id)+'" onclick="editTracking(this.dataset.order)">'+(o.tracking?'Изменить трек-номер':'Добавить трек-номер')+'</button>':''}</details>`).join('')||'<p>Заказов нет</p>'
+ <div class="actions">
+ ${o.nextStage?'<button class="primary" type="button" data-order="'+esc(o.id)+'" onclick="changeOrderStatus(this.dataset.order)">'+(o.nextStage==='shipped'?'Отметить отправку':'Готов к самовывозу')+'</button>':''}
+ ${o.canTrack?'<button type="button" data-order="'+esc(o.id)+'" onclick="editTracking(this.dataset.order)">'+(o.tracking?'Изменить трек-номер':'Добавить трек-номер')+'</button>':''}</div></details>`).join('')||'<p>Заказов нет</p>'
 }
 function renderOwner(){
  $('brand').textContent='Мушка';$('role').textContent='Владелец платформы'
