@@ -13,6 +13,8 @@
  .metrics b{letter-spacing:-.03em}.metrics div{min-width:0;overflow-wrap:anywhere}
  h1,h2{overflow-wrap:anywhere}#notice{width:max-content;max-width:92vw;pointer-events:none}
  @media(max-width:600px){nav{gap:14px}nav button{font-size:13px}.tool h1{font-size:24px}.actions input{padding:10px;font-size:14px}dialog footer{bottom:-30px;padding:12px 0 calc(10px + env(safe-area-inset-bottom))}dialog input,dialog select{font-size:16px}#role button{white-space:nowrap}}
+ 
+ .bar{margin:14px 0}.bar>div+div{background:#668054;border-radius:4px;height:6px;margin-top:5px}.bar b{white-space:nowrap}.chosen{background:#e2edda!important}.batch{position:sticky;top:0;background:#fbfbfa;padding:1px 0;z-index:2}#mock{margin:10px 0;border-radius:14px}nav button.current{border-bottom-color:#232421}
  </style>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <header><b id="brand">Мушка</b><div id="role"></div></header>
@@ -47,7 +49,7 @@ async function load(){
  try{
   const fresh=await call(rootView?'platform':'data')
   if(ticket!==serial)return
-  data=fresh
+  resetBatch();data=fresh
   if(first&&!platform)tab=view==='categories'?2:view==='products'?1:0
   render()
   if(first&&view==='add')edit()
@@ -55,6 +57,109 @@ async function load(){
  }
  catch(e){if(ticket!==serial)return;$('main').innerHTML='<p>'+esc(e.message)+'</p><button onclick="load()">Обновить</button>'}
 }
+let selectedIds=new Set(),batchMode=false,matching=[]
+function resetBatch(){selectedIds.clear();batchMode=false}
+function toggleBatch(){batchMode=!batchMode;selectedIds.clear();list()}
+function selectItem(i){if(!batchMode)return edit(i);if(selectedIds.has(i))selectedIds.delete(i);else selectedIds.add(i);list()}
+function visibleSelection(){selectedIds=new Set(matching.map(x=>x.id));list()}
+function selectionBar(){
+ $('batch').innerHTML=batchMode?`<div class="actions"><button onclick="visibleSelection()">Выбрать все · ${matching.length}</button><button onclick="toggleBatch()">Отмена</button></div><button class="primary wide" onclick="batchForm()" ${selectedIds.size?'':'disabled'}>Действия · ${selectedIds.size}</button>`:`<button class="wide" onclick="toggleBatch()">Выбрать несколько товаров</button>`
+}
+function batchForm(){
+ const rows=data.items.filter(x=>selectedIds.has(x.id))
+ const actions={sale:'Скидка в процентах',reset:'Вернуть цены до скидки',percent:'Изменить цену на %',price:'Установить цену в ₽',category:'Перенести в категорию',group:'Объединить цвета в карточку',split:'Разделить цвета',show:'Показать на витрине',hide:'Скрыть с витрины'}
+ form('Выбрано · '+rows.length,`<select name="action" id="operation">${Object.entries(actions).map(([v,n])=>'<option value="'+v+'">'+n+'</option>').join('')}</select><div id="params"></div><div id="impact" class="hint"></div>`,async v=>{
+  if(v.action==='group'&&!v.model?.trim())throw Error('Введите код модели')
+  await call('bulk',{items:rows.map(({id,version_no})=>({id,version_no})),action:v.action==='split'?'group':v.action,amount:Number(v.amount),model:v.model?.trim()||''})
+  resetBatch()
+ },'Применить ко всем выбранным')
+ function update(){
+  const op=$('operation').value
+  $('params').innerHTML=op==='category'?'<label>Категория<select name="amount">'+options(0)+'</select></label>':op==='group'?'<label>Общий код модели<input required maxlength="48" name="model" placeholder="Например, RUN-01"></label>':['sale','percent','price'].includes(op)?'<label>'+({sale:'Скидка от исходной цены, 1–99%',percent:'Изменение, например −10 или 15 (%)',price:'Новая цена в рублях'})[op]+'<input type="number" name="amount" required></label>':''
+  function impact(){
+   const n=Number($('params').querySelector('input')?.value)
+   const lines=rows.slice(0,5).map(a=>{
+    const next=({sale:Math.round((a.old_price||a.price)*(1-n/100)),percent:Math.round(a.price*(1+n/100)),price:n,reset:a.old_price||a.price})[op]
+    return esc(a.name)+' · '+esc(a.color)+(next?'<br>'+rub(a.price)+' → '+rub(next):'')
+   })
+   $('impact').innerHTML=lines.join('<br>')+(rows.length>5?'<br>И ещё '+(rows.length-5):'')+(['percent','price'].includes(op)?'<p>Старая цена будет очищена.</p>':'')+(op==='group'?'<p>Все товары с этим кодом в одной категории будут показаны вместе. Назовите цвета по-разному.</p>':'')
+  }
+  $('params').oninput=impact;impact()
+ }
+ $('operation').onchange=update;update()
+}
+function offers(){
+ $('main').innerHTML='<div class="tool"><h1>Промокоды</h1><button class="primary" onclick="offer()">＋ Создать</button></div><p class="muted">Один код на заказ. Скидка применяется к текущим ценам, включая распродажу.</p>'+((data.offers||[]).map((v,i)=>`<button class="row" onclick="offer(${i})"><div class="grow"><strong>${esc(v.code)}</strong><small>${!v.active?'Выключен':v.until&&Date.now()>=v.until?'Истёк':'Активен'} · от ${rub(v.min)}${v.until?' · до '+new Date(v.until-1).toLocaleDateString('ru-RU',{timeZone:'Europe/Moscow'}):''}</small></div><b>−${v.type==='rub'?rub(v.amount):v.amount+'%'}</b><i>›</i></button>`).join('')||'<p>Создайте первый промокод для покупателей.</p>')
+}
+function offer(i){
+ const a=data.offers?.[i]||{active:true,min:0,amount:10,type:'percent'}
+ form(a.code||'Промокод',`<label>Код<input required maxlength="24" name="code" ${a.code?'readonly':''} value="${esc(a.code)}" placeholder="ЛЕТО15"></label>
+ <div class="cols"><label>Скидка<input name="amount" required type="number" min="1" value="${a.amount}"></label><label>Тип<select name="type"><option value="percent">Проценты</option><option value="rub" ${a.type==='rub'?'selected':''}>Рубли</option></select></label></div>
+ <label>Минимальный заказ, ₽<input type="number" required min="0" name="min" value="${a.min}"></label>
+ <label>Последний день действия, Москва<input type="date" name="day" value="${a.until?new Date(a.until-1+10800000).toISOString().slice(0,10):''}"></label>
+ <label class="check"><input type="checkbox" name="active" ${a.active?'checked':''}> Активен</label>`,async v=>{
+ const code=v.code.trim().toUpperCase()
+ if(!/^[A-ZА-ЯЁ0-9_-]{2,24}$/.test(code)||v.type==='percent'&&+v.amount>99)throw Error('Код от 2 до 24 букв или цифр без пробелов. Скидка до 99%.')
+ if(i==null&&data.offers?.some(o=>o.code===code))throw Error('Код уже существует')
+ await call('promo',{code,type:v.type,amount:+v.amount,min:+v.min,active:!!v.active,until:v.day?Date.parse(v.day+'T00:00:00+03:00')+86400000:null})
+ })
+}
+function design(){
+ const p=data.prefs.style||{}
+ const choose=(k,label,options)=>'<label>'+label+'<select name="'+k+'" onchange="paint()">'+options.map(([v,n])=>'<option value="'+v+'" '+(v===p[k]?'selected':'')+'>'+esc(n)+'</option>').join('')+'</select></label>'
+ form('Дизайн витрины',`<section id="mock"></section>
+ <div class="cols">${choose('surface','Фон',[['white','Белый'],['sand','Песочный'],['mint','Мятный'],['night','Ночной']])}${choose('font','Шрифт',[['system','Системный'],['serif','С засечками'],['compact','Компактный']])}</div>
+ <div class="cols">${choose('radius','Углы',[[0,'Прямые'],[12,'Мягкие'],[24,'Круглые']])}${choose('columns','Карточек в ряду',[[2,'Две'],[1,'Одна'],[3,'Три']])}</div>
+ ${choose('shape','Фотографии',[['portrait','Вертикальные'],['square','Квадратные']])}
+ ${choose('first','Открывать сначала',[[0,'Все товары'],...data.prefs.categories.map(c=>[c.id,c.name])])}
+ <label>Баннер над коллекцией<input id="cover" type="file" accept="image/*" onchange="paint()"></label>
+ ${p.banner?'<label class="check"><input type="checkbox" name="clear" onchange="paint()">Удалить баннер</label>':''}
+ <label class="check"><input type="checkbox" name="showStock" ${p.showStock?'checked':''}> Показывать остаток выбранного размера</label>`,async v=>{
+  const file=$('cover').files[0]
+  const banner=file?await filePhoto(file):v.clear?'':p.banner||''
+  await call('design',{revision:data.prefs.revision,style:{...v,first:+v.first,radius:+v.radius,columns:+v.columns,showStock:!!v.showStock,banner}})
+ })
+ $('modal').querySelector('[name=radius]').value=String(p.radius??12)
+ paint()
+}
+let tempCover
+function paint(){
+ const v=Object.fromEntries(new FormData($('modal').querySelector('form')))
+ const f=$('cover').files[0],p=data.prefs.style||{}
+ if(tempCover)URL.revokeObjectURL(tempCover)
+ const banner=f?(tempCover=URL.createObjectURL(f)):!v.clear&&p.banner?data.photos+p.banner:''
+ const radius=+v.radius,cols=+v.columns
+ $('mock').style.cssText='padding:14px;border:1px solid #ddd;background:'+({white:'#fff',sand:'#f6efe5',mint:'#edf5ef',night:'#202124'})[v.surface]+';color:'+(v.surface==='night'?'white':'#222')+';font-family:'+({system:'system-ui',serif:'Georgia',compact:'Arial'})[v.font]
+ $('mock').innerHTML='<b>'+esc(data.name)+'</b>'+(banner?'<img style="display:block;width:100%;height:65px;object-fit:cover" src="'+esc(banner)+'">':'')+'<div style="display:grid;grid-template-columns:repeat('+cols+',1fr);gap:8px;margin:10px 0">'+data.items.slice(0,cols).map(a=>`<div><div class="pic ${!a.photos.length&&a.id<8?'seed':''}" style="width:100%;height:auto;max-height:140px;aspect-ratio:${v.shape==='square'?1:.82};border-radius:${radius}px;${photo(a)}"></div>${esc(a.name)}</div>`).join('')+'</div><div style="text-align:center;padding:8px;border-radius:'+radius+'px;background:'+data.prefs.accent+';color:'+ink(data.prefs.accent)+'">В корзину</div>'
+}
+function analytics(){
+ const all=visibleOrders(),yes=all.filter(o=>o.status==='принят'),wait=all.filter(o=>o.status==='новый')
+ const clients=new Map(),products=new Map(),codes=new Map(),days=new Map(),sizes=new Map()
+ const add=(m,k,n)=>m.set(k,(m.get(k)||0)+n)
+ let units=0,saved=0
+ for(const o of yes){
+  if(o.customer)add(clients,o.customer,1)
+  if(o.promo)add(codes,o.promo,o.discount)
+  saved+=o.discount||0
+  if(o.created)add(days,new Date(o.created+10800000).toISOString().slice(0,10),o.total)
+  for(const l of o.lines||[]){units+=l.qty;add(products,l.name+' · '+l.color,l.qty);add(sizes,l.size,l.qty)}
+ }
+ function bars(m,format,chron=false){
+  const max=Math.max(...m.values(),1)
+  return [...m].sort((a,b)=>chron?b[0].localeCompare(a[0]):b[1]-a[1]).slice(0,10).map(([k,n])=>`<div class="bar"><div style="display:flex;justify-content:space-between;gap:8px"><span>${esc(k)}</span><b>${format(n)}</b></div><div style="width:${100*n/max}%"></div></div>`).join('')||'<p class="muted">Нет данных за период</p>'
+ }
+ $('main').innerHTML=`<div class="tool"><h1>Аналитика</h1>${period()}</div>${ordersSummary()}
+ <p class="muted">По дате заказа, Москва. До 1 000 последних заказов. Суммы принятых заказов не подтверждают оплату.</p>
+ <div class="row grow">Принято <b class="grow">${all.length?Math.round(100*yes.length/all.length)+'%':'—'}</b>Отклонено <b>${all.length-yes.length-wait.length}</b></div>
+ <div class="row">Покупателей <b class="grow">${clients.size}</b>Повторных <b>${[...clients.values()].filter(n=>n>1).length}</b></div>
+ <div class="row">Единиц товара <b class="grow">${units}</b>По промокодам <b>−${rub(saved)}</b></div>
+ <h2>Суммы по дням</h2>${bars(days,rub,true)}
+ <h2>Популярные товары</h2>${bars(products,n=>n+' шт.')}
+ <h2>Размеры</h2>${bars(sizes,n=>n+' шт.')}
+ <h2>Скидки по кодам</h2>${bars(codes,rub)}
+ <p class="muted">Разбивка по товарам и размерам доступна для новых заказов.</p><button class="wide" onclick="load()">Обновить</button>`
+}
+
 const view=new URLSearchParams(location.search).get('view')||'seller'
 const platform=view==='owner'
 let activeShop=shopID,rootView=platform,first=true,range=0,statusFilter='',orderQuery='',sortBy='recent',serial=0
@@ -70,7 +175,7 @@ function stockFor(c){
  const preset=presets.find(x=>x[1]===c?.grid)||presets.find(x=>x[1]===autoGrid(c?.name||''))
  return Object.fromEntries(preset[2].split(' ').map(k=>[k,0]))
 }
-function page(i){tab=i;render();window.scrollTo(0,0)}
+function page(i){resetBatch();tab=i;render();window.scrollTo(0,0)}
 function visit(id){
  if(!platform)return
  activeShop=id||shopID;rootView=!id
@@ -106,17 +211,17 @@ function render(){
  const p=data.prefs
  $('brand').textContent=data.name
  $('role').innerHTML=platform?'<button onclick="visit()">‹ Все магазины</button>':'Продавец'
- $('tabs').innerHTML=['Главная','Товары','Категории','Заказы','Настройки'].map((name,i)=>`<button class="${i===tab?'current':''}" onclick="page(${i})">${name}</button>`).join('')
+ $('tabs').innerHTML=['Главная','Товары','Категории','Заказы','Настройки','Промокоды','Аналитика'].map((name,i)=>`<button class="${i===tab?'current':''}" onclick="page(${i})">${name}</button>`).join('')
  $('tabs').querySelector('.current')?.scrollIntoView({block:'nearest',inline:'center'})
  const main=$('main')
  const add='<button class="primary" onclick="edit()">＋ Товар</button>'
  const addcat='<button onclick="newCategory()">＋ Категория</button>'
  const a=data.items
- if(tab===0){
+ if(tab===6)return analytics();if(tab===5)return offers();if(tab===0){
   main.innerHTML=`<div class="tool"><h1>Обзор</h1>${period()}</div>${ordersSummary()}
   <div class="actions">${add}${addcat}</div>
   <h2>Сейчас</h2>`+
-  action('Ждут ответа',data.orders.filter(x=>x.status==='новый').length,"range=0;orderQuery='';statusFilter='новый';page(3)")+
+  action('Аналитика продаж','','page(6)')+action('Промокоды',data.offers?.length||0,'page(5)')+action('Дизайн витрины','','design()')+action('Ждут ответа',data.orders.filter(x=>x.status==='новый').length,"range=0;orderQuery='';statusFilter='новый';page(3)")+
   action('На витрине',a.filter(x=>x.active&&(!p.hideSold||units(x))).length,"filterProducts('visible')")+
   action('Осталось 1–2 шт. в размере',a.filter(low).length,"filterProducts('low')")+
   action('Нет в наличии',a.filter(x=>!units(x)).length,"filterProducts('none')")+
@@ -126,7 +231,7 @@ function render(){
   main.innerHTML=`<div class="tool"><h1>Товары</h1>${add}</div>
   <div class="filter"><input type="search" aria-label="Поиск" placeholder="Товар, цвет, артикул" value="${esc(query)}" oninput="query=this.value;list()"><select aria-label="Фильтр" id="filter" onchange="filter=this.value;list()"><option value="all">Все товары</option><option value="visible">На витрине</option><option value="low">Осталось мало</option><option value="none">Нет в наличии</option><option value="hidden">Скрыты</option><option value="sale">Со скидкой</option></select></div>
   <div class="cols"><select id="catFilter" aria-label="Категория" onchange="categoryFilter=+this.value;list()"><option value="0">Все категории</option>${options(categoryFilter)}</select><select id="sortBy" aria-label="Сортировка" onchange="sortBy=this.value;list()"><option value="recent">Новые</option><option value="stock">По остатку</option><option value="price">По цене</option><option value="name">А — Я</option></select></div>
-  <button class="link" onclick="newCategory()">＋ Новая категория</button><div id="list"></div>`
+  <button class="link" onclick="newCategory()">＋ Новая категория</button><div id="batch" class="batch"></div><div id="list"></div>`
   $('filter').value=filter;$('sortBy').value=sortBy;list()
  }else if(tab===2){
   main.innerHTML=`<div class="tool"><h1>Категории</h1><button class="primary" onclick="newCategory()">＋ Создать</button></div>
@@ -141,8 +246,8 @@ function render(){
   $('orderStatus').value=statusFilter;ordersList()
  }else{
   main.innerHTML='<div class="tool"><h1>Настройки</h1></div>'+
-   action('Название, логотип и оформление','','settings()')+action('Контакты, доставка и оплата','','settings(0,true)')+action('Управление категориями',p.categories.length,'page(2)')+action('Посмотреть витрину','↗','preview(activeShop)')+
-   '<p class="muted">Остатки меняются вручную. После продажи обновите количество в карточке товара.</p>'
+   action('Дизайн витрины','','design()')+action('Название, логотип и оформление','','settings()')+action('Контакты, доставка и оплата','','settings(0,true)')+action('Управление категориями',p.categories.length,'page(2)')+action('Посмотреть витрину','↗','preview(activeShop)')+
+   '<p class="muted">Остатки списываются при принятии новых заказов. Для продаж вне магазина обновляйте их в карточке.</p>'
  }
 }
 function ordersList(){
@@ -169,9 +274,9 @@ function extend(i){
  form('Срок доступа',`<p>${esc(s.name)}</p><select name="days"><option value="30">Продлить на 30 дней</option><option value="7">На 7 дней</option><option value="90">На 90 дней</option><option value="365">На 365 дней</option><option value="0">Бессрочно</option></select><p>После окончания срока витрина и кабинет продавца отключатся. Деньги автоматически не списываются.</p>`,v=>call('extend',{id:s.id,days:+v.days}))
 }
 function list(){
- const rows=data.items.filter(a=>(!categoryFilter||a.category===categoryFilter)&&[a.name,a.color,a.sku,catById(a.category)?.name].join(' ').toLowerCase().includes(query.toLowerCase().trim())&&({all:true,visible:a.active&&(!data.prefs.hideSold||units(a)),low:low(a),none:!units(a),hidden:!a.active,sale:a.old_price>a.price})[filter])
+ const rows=data.items.filter(a=>(!categoryFilter||a.category===categoryFilter)&&[a.name,a.color,a.sku,a.model,catById(a.category)?.name].join(' ').toLowerCase().includes(query.toLowerCase().trim())&&({all:true,visible:a.active&&(!data.prefs.hideSold||units(a)),low:low(a),none:!units(a),hidden:!a.active,sale:a.old_price>a.price})[filter])
  rows.sort((a,b)=>sortBy==='name'?a.name.localeCompare(b.name,'ru'):sortBy==='stock'?units(a)-units(b):sortBy==='price'?a.price-b.price:b.id-a.id)
- $('list').innerHTML=rows.map(a=>`<button class="row" onclick="edit(${a.id})"><div class="pic ${!a.photos.length&&a.id<8?'seed':''}" style="${photo(a)}"></div><div class="grow"><strong>${esc(a.name)}</strong><small>${esc(a.color)} · ${esc(a.sku||catById(a.category)?.name)}</small><small class="${!units(a)||low(a)?'warn':''}">${!a.active?'Скрыт':!units(a)?'Нет в наличии':filter==='low'?Object.entries(a.stock).filter(([k,n])=>n&&n<=2).map(([k,n])=>esc(k)+' × '+n).join(' · '):units(a)+' шт.'}</small></div><span class="price">${rub(a.price)}</span><i>›</i></button>`).join('')||'<p>Товаров не найдено</p>'
+ matching=rows;selectionBar();$('list').innerHTML=rows.map(a=>`<button class="row ${selectedIds.has(a.id)?'chosen':''}" onclick="selectItem(${a.id})">${batchMode?(selectedIds.has(a.id)?'☑':'☐'):''}<div class="pic ${!a.photos.length&&a.id<8?'seed':''}" style="${photo(a)}"></div><div class="grow"><strong>${esc(a.name)}</strong><small>${esc(a.color)} · ${esc(a.sku||catById(a.category)?.name)}</small><small class="${!units(a)||low(a)?'warn':''}">${!a.active?'Скрыт':!units(a)?'Нет в наличии':filter==='low'?Object.entries(a.stock).filter(([k,n])=>n&&n<=2).map(([k,n])=>esc(k)+' × '+n).join(' · '):units(a)+' шт.'}</small></div><span class="price">${rub(a.price)}</span><i>›</i></button>`).join('')||'<p>Товаров не найдено</p>'
 }
 
 function form(title,html,submit,label='Сохранить'){
@@ -342,9 +447,9 @@ function edit(id,copy){
  <div class="stocks" id="stocks"></div><small id="sizeHint"></small>
  <div class="actions"><input id="size" maxlength="6" placeholder="Свой размер"><button type="button" onclick="addSize()">Добавить</button></div>
  <label>Фото товара · до 5 штук<input type="file" accept="image/*" multiple onchange="selectPhotos(this)"></label><div class="photos" id="photos"></div>
- <label>Описание<textarea name="details" maxlength="800" placeholder="Материал, посадка, замеры">${esc(a.details)}</textarea></label>
+ <label>Код модели для объединения цветов<input name="model" maxlength="48" placeholder="Например, RUN-01" value="${esc(a.model)}" list="models"></label><datalist id="models">${[...new Set(data.items.map(x=>x.model).filter(Boolean))].map(x=>'<option value="'+esc(x)+'"></option>').join('')}</datalist><small>Одинаковый код в одной категории объединяет цвета. Для каждого цвета укажите свои фотографии и остатки.</small><label>Описание<textarea name="details" maxlength="800" placeholder="Материал, посадка, замеры">${esc(a.details)}</textarea></label>
  <label>Видимость<select name="active"><option value="yes">На витрине</option><option ${a.active?'':'selected'} value="no">Скрыт</option></select></label>
- ${id!=null?'<button type="button" class="wide" onclick="duplicate()">Копия для другого цвета</button>':''}`,async v=>{
+ ${id!=null?'<button type="button" class="wide" onclick="duplicate()">＋ Добавить цвет этой модели</button>':''}`,async v=>{
  if(!$('inlineCategory').hidden)throw Error('Сначала создайте категорию или отмените её добавление.')
  if(!Object.keys(a.stock).length)throw Error('Добавьте размер')
  if(!a.photos.length&&!(a.id<8))throw Error('Добавьте фото товара')
@@ -404,7 +509,7 @@ function addCat(){
 function duplicate(){
  const a=structuredClone(draft)
  delete a.id
- a.color='';a.sku='';a.active=false;a.photos=[]
+ a.model=a.model||'#'+draft.id;a.color='';a.sku='';a.active=false;a.photos=[]
  a.stock=Object.fromEntries(Object.keys(a.stock).map(k=>[k,0]))
  $('modal').close();edit(undefined,a)
 }

@@ -66,8 +66,15 @@ dialog .row button{padding:10px}
 button:disabled{opacity:.35}
 dialog{overflow-wrap:anywhere}.gallery{display:flex;overflow:auto;scroll-snap-type:x mandatory}.gallery figure{flex:0 0 100%;scroll-snap-align:center}.gallery figure.custom{aspect-ratio:1}.gallery+small{display:block;text-align:center;margin:8px}dialog .row{flex-wrap:wrap}#announcement{background:#f2f2ef;padding:12px 14px;border-radius:12px;margin:12px 0;overflow-wrap:anywhere}body .cta,dialog button.on{background:var(--tone,#22241f)!important;color:var(--ink,white)!important}header strong{font-size:clamp(23px,7vw,40px)}#title{overflow-wrap:anywhere}nav .on{border-color:var(--tone,#22241f)!important}
  #shopLogo{width:42px;height:42px;border-radius:50%;object-fit:cover}del{font-size:13px;color:#777;font-weight:400;margin-left:4px}.sale{color:#a34824;font-weight:600}.desc{white-space:pre-wrap;color:#393939;overflow-wrap:anywhere}#title{min-width:0}.sold{color:#955535}dialog .row{flex-wrap:wrap}
+ 
+ html,body,dialog{background:var(--paper,#fff)!important;color:var(--text,#222)!important;font-family:var(--type,system-ui)!important}
+ body main{grid-template-columns:repeat(var(--desktop,4),minmax(0,1fr))}body article figure{aspect-ratio:var(--ratio,.82);border-radius:var(--curve,12px)}body article span,body nav button.on,body header button,body header button.on{color:var(--text,#222)!important}
+ body nav button,body small,body p,body del,body .desc{color:var(--soft,#686864)}body.dark button:not(.on):not(.cta):not(.heart),body.dark input,body.dark select{color:#222;background:#eee}body.dark header button,body.dark nav button{background:transparent!important;color:#eee!important}body.dark #announcement{color:#222}body.dark article button:first-child{background:none!important;color:#fff!important}body.dark .heart{color:#222}body.dark .sale{color:#f4ad8b!important}
+ body button.cta,body dialog .row button,.variants button,#coverImage{border-radius:var(--curve,12px)}.variants{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}.variants button{padding:10px}
+ #coverImage{width:100%;max-height:360px;object-fit:cover;margin-top:14px}.past{border-bottom:1px solid #ccc;padding:18px 0;overflow-wrap:anywhere}.past summary{cursor:pointer}#promoField{min-width:0;margin:0}article button span{overflow-wrap:anywhere}
+ @media(max-width:760px){body main{grid-template-columns:repeat(var(--mobile,2),minmax(0,1fr))}}
  </style>
-<header><img hidden alt="" id="shopLogo"><strong>Lune</strong><button aria-label="Поиск" onclick="q.hidden=!q.hidden;q.value='';render();q.focus()"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg></button><button id=fav aria-label="Избранное" onclick="only=!only;cat=0;render()"></button><button onclick="basket()" aria-label="Корзина"><svg viewBox="0 0 24 24"><path d="M4 8h16l1 13H3ZM8 10V6a4 4 0 018 0v4"/></svg> <span id=count></span></button></header><div id="announcement" hidden></div>
+<header><img hidden alt="" id="shopLogo"><strong>Lune</strong><button aria-label="Поиск" onclick="q.hidden=!q.hidden;q.value='';render();q.focus()"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg></button><button id=fav aria-label="Избранное" onclick="only=!only;cat=0;render()"></button><button onclick="basket()" aria-label="Корзина"><svg viewBox="0 0 24 24"><path d="M4 8h16l1 13H3ZM8 10V6a4 4 0 018 0v4"/></svg> <span id=count></span></button></header><img id="coverImage" hidden alt=""><div id="announcement" hidden></div>
 <div class=row><h1 id=title></h1><label class=sort><svg viewBox="0 0 24 24"><path d="M7 20V4m-4 4 4-4 4 4m6-4v16m-4-4 4 4 4-4"/></svg><select id=sorter onchange="render()" aria-label="Сортировка"><option>По умолчанию</option><option>Сначала дешевле</option><option>Сначала дороже</option></select></label></div>
 <input hidden id=q placeholder="Найти вещь" oninput="render()"><nav id=tabs></nav><main id=grid></main><footer>Мушка · Lune</footer><dialog id=panel></dialog>
 <script async onload="window.Telegram?.WebApp?.ready()" src="https://telegram.org/js/telegram-web-app.js"></script><script>
@@ -76,13 +83,73 @@ const heart='<svg viewBox="0 0 24 24"><path d="M12 21L3 12C-2 5 7 0 12 6C17 0 26
 const shopID=new URLSearchParams(location.search).get('shop')||'lune';if(!/^[a-z][a-z0-9-]{2,28}$/.test(shopID))throw Error('Адрес');const endpoint='https://qcektqxilhuwllorydgc.supabase.co/functions/v1/mushka/'+shopID+'/'
 let prefs={};let cat=0,only=false,likes=JSON.parse(localStorage[shopID+'-likes']||'[]'),cart=JSON.parse(localStorage[shopID+'-cart']||'{}')
 const rub=n=>n.toLocaleString('ru')+' ₽',pic=i=>items[i]?.[6]?`<figure class=custom style="background:#eee url(${items[i][6]}) center/contain no-repeat"></figure>`:`<figure style="background-position:${i%4*100/3}% ${i<4?0:100}%"></figure>`
+let offerApplied=null
+function groupKey(i){return items[i][2]+'|'+(items[i][11]||'#'+i).toLowerCase()}
+function variants(i){return Object.keys(items).map(Number).filter(x=>groupKey(x)===groupKey(i))}
+function uniqueVariants(ids){
+ const grouped=new Map()
+ for(const i of ids){const k=groupKey(i);if(!grouped.has(k))grouped.set(k,i)}
+ return [...grouped.values()]
+}
+function variantButtons(i){
+ const options=variants(i)
+ return options.length<2?'':`<div class="variants">${options.map(x=>`<button class="${x===i?'on':''}" onclick="product(${x})">${safe(items[x][3])}</button>`).join('')}</div>`
+}
+function theme(p){
+ const s=p.style||{},style=document.documentElement.style,night=s.surface==='night'
+ style.setProperty('--paper',({sand:'#f6efe5',mint:'#edf5ef',night:'#202124'})[s.surface]||'#fff')
+ style.setProperty('--text',night?'#f5f5f5':'#20201e')
+ style.setProperty('--soft',night?'#ccc':'#686864')
+ style.setProperty('--curve',(s.radius??12)+'px')
+ style.setProperty('--type',({serif:'Georgia,serif',compact:'Arial,sans-serif'})[s.font]||'system-ui,sans-serif')
+ style.setProperty('--ratio',s.shape==='square'?1:.82)
+ style.setProperty('--mobile',s.columns||2)
+ style.setProperty('--desktop',(s.columns||2)+2)
+ document.body.classList.toggle('dark',night)
+ const banner=document.getElementById('coverImage')
+ banner.hidden=!s.banner
+ if(s.banner)banner.src=base+'/storage/v1/object/public/mushka-photos/'+s.banner
+ if(!loaded&&p.categories?.some(c=>c.id===s.first))cat=s.first
+}
+function priceMap(){return Object.fromEntries(Object.keys(cart).map(k=>[k.split('-')[0],items[k.split('-')[0]][1]]))}
+function discountUI(sum){
+ if(offerApplied)return `<div class="row"><span class="grow">${safe(offerApplied.promo)} · −${rub(offerApplied.discount)}</span><button onclick="offerApplied=null;basket()">Убрать</button></div><b>Итого ${rub(offerApplied.total)}</b>`
+ return `<div class="row"><input id="promoField" class="grow" maxlength="24" placeholder="Промокод"><button onclick="applyOffer()">Применить</button></div><small id="promoError"></small><b>Итого ${rub(sum)}</b>`
+}
+async function applyOffer(){
+ const input=document.getElementById('promoField'),code=input.value.trim()
+ if(!code)return input.focus()
+ input.disabled=true
+ try{
+  const r=await fetch(endpoint+'quote',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({cart,prices:priceMap(),promo:code})})
+  const result=await r.json()
+  if(!r.ok)throw Error(result)
+  if(!input.isConnected||!panel.open)return
+  offerApplied=result;basket()
+ }catch(e){if(input.isConnected)document.getElementById('promoError').textContent=e.message}
+ finally{input.disabled=false}
+}
+async function historyView(){
+ const main=document.querySelector('main')
+ document.querySelectorAll('body>header button,body>.row,body>nav,body>input').forEach(el=>el.remove())
+ main.style.display='block';main.innerHTML='<h1>Мои заказы</h1><p>Загружаем заказы…</p>'
+ try{
+  const init=window.Telegram?.WebApp?.initData
+  if(!init)throw Error('Откройте «Мои заказы» в личном чате с ботом.')
+  const r=await fetch(endpoint+'history',{method:'POST',headers:{'x-telegram-init':init}})
+  const orders=await r.json()
+  if(!r.ok)throw Error(orders)
+  main.innerHTML='<h1>Мои заказы</h1><button onclick="historyView()">Обновить</button>'+(orders.length?orders.map(o=>`<details class="past"><summary>№ ${safe(o.id)} · ${safe(o.status)} · ${rub(o.total)}<br><small>${new Date(o.created).toLocaleString('ru-RU')}</small></summary><p style="white-space:pre-wrap">${safe(o.body)}</p></details>`).join(''):'<p>Пока нет заказов</p>')
+ }catch(e){main.innerHTML='<p>'+safe(e.message)+'</p><button onclick="historyView()">Повторить</button>'}
+}
+
 function render(){
 localStorage[shopID+'-likes']=JSON.stringify(likes);localStorage[shopID+'-cart']=JSON.stringify(cart)
 count.textContent=Object.values(cart).reduce((a,b)=>a+b,0)||''
 fav.innerHTML=heart;fav.className=only?'on':''
 document.getElementById('title').textContent=only?'Избранное':(prefs.headline||'Коллекция')
 tabs.innerHTML=[{id:0,name:'Все'},...(prefs.categories||categories.slice(1).map((name,i)=>({name,id:i+1})))].map(({id,name})=>`<button class="${cat===id?'on':''}" onclick="cat=${id};render()">${safe(name)}</button>`).join('')
-grid.innerHTML=Object.keys(items).map(Number).reverse().filter(i=>!items[i][5]&&(!cat||items[i][2]===cat)&&(!only||likes.includes(i))&&[items[i][0],items[i][3],items[i][9],prefs.categories?.find(c=>c.id===items[i][2])?.name].join(' ').toLowerCase().includes(q.value.trim().toLowerCase())).sort((a,b)=>(items[a][1]-items[b][1])*[0,1,-1][sorter.selectedIndex]).map(i=>`<article><button onclick="product(${i})">${pic(i)}<span>${safe(items[i][0])}</span><b>${pricing(i)}</b>${Object.values(items[i][4]).some(Boolean)?"":'<small class="sold">Нет в наличии</small>'}</button><button aria-label="В избранное" class="heart ${likes.includes(i)?'liked':''}" onclick="toggleLike(${i})">${heart}</button></article>`).join('')||'<p>Здесь пока пусто</p>'
+grid.innerHTML=uniqueVariants(Object.keys(items).map(Number).reverse().filter(i=>!items[i][5]&&(!cat||items[i][2]===cat)&&(!only||likes.includes(i))&&[items[i][0],items[i][3],items[i][9],prefs.categories?.find(c=>c.id===items[i][2])?.name].join(' ').toLowerCase().includes(q.value.trim().toLowerCase())).sort((a,b)=>(items[a][1]-items[b][1])*[0,1,-1][sorter.selectedIndex])).map(i=>`<article><button onclick="product(${i})">${pic(i)}<span>${safe(items[i][0])}</span><b>${pricing(i)}</b>${variants(i).length>1?'<small>Цветов · '+variants(i).length+'</small>':''}${Object.values(items[i][4]).some(Boolean)?"":'<small class="sold">Нет в наличии</small>'}</button><button aria-label="В избранное" class="heart ${likes.includes(i)?'liked':''}" onclick="toggleLike(${i})">${heart}</button></article>`).join('')||'<p>Здесь пока пусто</p>'
 }
 function toggleLike(i){likes=likes.includes(i)?likes.filter(x=>x!==i):[...likes,i];render()}
 function show(html){panel.innerHTML='<button class=close aria-label="Закрыть" onclick="panel.close()">✕</button>'+html;if(!panel.open)panel.showModal();panel.scrollTop=0}
@@ -90,9 +157,9 @@ function pricing(i){
  const a=items[i],p=a[1],old=a[10]
  return old>p?'<span class="sale">'+rub(p)+'</span> <del>'+rub(old)+'</del>':rub(p)
 }
-function product(i,s=''){let [name,price,c,color]=items[i];show(`${gallery(i)}<h2>${safe(name)}</h2>${pricing(i)} · ${safe(color)}<p class="desc">${safe(items[i][8])}</p>${items[i][9]?'<small>Артикул · '+safe(items[i][9])+'</small>':''}<p>${Object.values(items[i][4]).some(Boolean)?'Размер':'Нет в наличии'}</p><div class=row>${sizes(i).map(x=>`<button ${left(i,x)?"":"disabled"} class="${s==x?'on':''}" onclick="product(${i},'${x}')">${x}</button>`).join('')}</div><button class=cta ${s?'':'disabled style="opacity:.45"'} onclick="changeQty('${i}-${s}',1)">${s?'Добавить в корзину':'Выберите размер'}</button>`)}
-function changeQty(k,n){let [idx,size]=k.split("-");if(n>0&&left(idx,size)<=(cart[k]||0))return alert("Больше нет в наличии");cart[k]=(cart[k]||0)+n;if(!cart[k])delete cart[k];render();basket()}
-function basket(){if(!loaded)return alert("Дождитесь загрузки каталога");let total=0;show('<h2>Корзина</h2>'+Object.entries(cart).map(([k,n])=>{let [i,s]=k.split('-');total+=items[i][1]*n;return `<div class=row>${pic(i)}<div class=grow>${safe(items[i][0])}<br><small>${s} · ${rub(items[i][1]*n)}</small></div><button onclick="changeQty('${k}',-1)">−</button>${n}<button onclick="changeQty('${k}',1)">+</button></div>`}).join('')+(total?`<b>Итого ${rub(total)}</b><button class=cta onclick="checkout(${total})">Оформить заказ</button>`:'<p>Корзина пуста</p>')+'<button style="width:100%;margin-top:10px" onclick="panel.close()">Продолжить покупки</button>')}
+function product(i,s=''){let [name,price,c,color]=items[i];show(`${gallery(i)}<h2>${safe(name)}</h2>${pricing(i)} · ${safe(color)}${variantButtons(i)}<p class="desc">${safe(items[i][8])}</p>${items[i][9]?'<small>Артикул · '+safe(items[i][9])+'</small>':''}<p>${Object.values(items[i][4]).some(Boolean)?'Размер':'Нет в наличии'}</p><div class=row>${sizes(i).map(x=>`<button ${left(i,x)?"":"disabled"} class="${s==x?'on':''}" onclick="product(${i},'${x}')">${x}</button>`).join('')}</div>${s&&prefs.style?.showStock?'<small>Осталось · '+left(i,s)+' шт.</small>':''}<button class=cta ${s?'':'disabled style="opacity:.45"'} onclick="changeQty('${i}-${s}',1)">${s?'Добавить в корзину':'Выберите размер'}</button>`)}
+function changeQty(k,n){offerApplied=null;let [idx,size]=k.split("-");if(n>0&&left(idx,size)<=(cart[k]||0))return alert("Больше нет в наличии");cart[k]=(cart[k]||0)+n;if(!cart[k])delete cart[k];render();basket()}
+function basket(){if(!loaded)return alert("Дождитесь загрузки каталога");let total=0;show('<h2>Корзина</h2>'+Object.entries(cart).map(([k,n])=>{let [i,s]=k.split('-');total+=items[i][1]*n;return `<div class=row>${pic(i)}<div class=grow>${safe(items[i][0])}<br><small>${safe(items[i][3])} · ${s} · ${rub(items[i][1]*n)}</small></div><button onclick="changeQty('${k}',-1)">−</button>${n}<button onclick="changeQty('${k}',1)">+</button></div>`}).join('')+(total?`${discountUI(total)}<button class=cta onclick="checkout(${offerApplied?.total??total})">Оформить заказ</button>`:'<p>Корзина пуста</p>')+'<button style="width:100%;margin-top:10px" onclick="panel.close()">Продолжить покупки</button>')}
 function checkout(total){if(new URLSearchParams(location.search).has('preview'))return alert('Это просмотр витрины. Заказы оформляются через бота.');show(`<h2>Оформление</h2><p>Контакты и состав заказа будут переданы продавцу через Telegram. Оплата напрямую продавцу после подтверждения.<br>${[db.contact,db.delivery,db.payment].filter(Boolean).map(safe).join("<br>")}</p><form onsubmit="finish(event)"><input required pattern=".*\\S.*" placeholder="Имя" maxlength="60"><input required placeholder="Телефон или @username" maxlength="60" minlength=5><select onchange="this.nextElementSibling.hidden=!this.selectedIndex;this.nextElementSibling.required=!!this.selectedIndex"><option>Самовывоз</option><option>Доставка · тариф отдельно</option></select><input hidden placeholder="Адрес доставки" maxlength="180"><button class=cta>Отправить заказ · ${rub(total)}</button></form><button onclick="basket()">Назад</button>`)}
 const db={goods:items,contact:"",delivery:"",payment:""}
 items=[]
@@ -112,7 +179,7 @@ function finish(e){
  const [name,contact,delivery,address]=e.target.elements
  const app=window.Telegram?.WebApp
  if(!app||app.platform==='unknown')return alert('Откройте магазин через кнопку в чате с ботом')
- let data=JSON.stringify({prices:Object.fromEntries(Object.keys(cart).map(k=>[k.split('-')[0],items[k.split('-')[0]][1]])),name:name.value,contact:contact.value,address:delivery.selectedIndex?address.value:'Самовывоз',cart})
+ let data=JSON.stringify({promo:offerApplied?.promo,expected:offerApplied?.total,prices:Object.fromEntries(Object.keys(cart).map(k=>[k.split('-')[0],items[k.split('-')[0]][1]])),name:name.value,contact:contact.value,address:delivery.selectedIndex?address.value:'Самовывоз',cart})
  if(new Blob([data]).size>4096)return alert('Разделите заказ на два')
  app.sendData(data)
 }
@@ -138,7 +205,7 @@ async function refreshCatalog(){
   document.title=response.name+' · Мушка'
   if(panel.open)return
   const before=JSON.stringify(prefs)
-  prefs=response.prefs||{}
+  prefs=response.prefs||{};theme(prefs)
   const logo=document.getElementById('shopLogo')
   logo.hidden=!prefs.logo
   if(prefs.logo)logo.src=base+'/storage/v1/object/public/mushka-photos/'+prefs.logo
@@ -153,10 +220,10 @@ async function refreshCatalog(){
   const next={}
   for(const a of rows){
    const photos=a.photos.filter(f=>/^[a-f0-9-]+\.jpg$/.test(f)).map(f=>base+'/storage/v1/object/public/mushka-photos/'+f)
-   next[a.id]=[a.name,a.price,a.category,a.color,a.stock,false,photos[0],photos,a.details,a.sku,a.old_price]
+   next[a.id]=[a.name,a.price,a.category,a.color,a.stock,false,photos[0],photos,a.details,a.sku,a.old_price,a.model]
   }
   if(loaded&&before===JSON.stringify(prefs)&&JSON.stringify(items)===JSON.stringify(next))return
-  items=next
+  offerApplied=null;items=next
   for(const k in cart){
    const [id,size]=k.split('-')
    if(!left(id,size))delete cart[k]
@@ -168,7 +235,7 @@ async function refreshCatalog(){
   if(!loaded)grid.innerHTML='<button onclick="refreshCatalog()">Повторить загрузку</button>'
  }finally{loading=false}
 }
-refreshCatalog()
+if(new URLSearchParams(location.search).has('history')){if(document.readyState==='complete')historyView();else window.addEventListener('load',historyView)}else{refreshCatalog()
 document.addEventListener('visibilitychange',refreshCatalog)
-setInterval(refreshCatalog,180000)
+setInterval(refreshCatalog,180000)}
 </script></html>
