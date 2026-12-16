@@ -83,7 +83,31 @@ const heart='<svg viewBox="0 0 24 24"><path d="M12 21L3 12C-2 5 7 0 12 6C17 0 26
 const shopID=new URLSearchParams(location.search).get('shop')||'lune';if(!/^[a-z][a-z0-9-]{2,28}$/.test(shopID))throw Error('Адрес');const endpoint='https://qcektqxilhuwllorydgc.supabase.co/functions/v1/mushka/'+shopID+'/'
 let prefs={};let cat=0,only=false,likes=JSON.parse(localStorage[shopID+'-likes']||'[]'),cart=JSON.parse(localStorage[shopID+'-cart']||'{}')
 const rub=n=>n.toLocaleString('ru')+' ₽',pic=i=>items[i]?.[6]?`<figure class=custom style="background:#eee url(${items[i][6]}) center/contain no-repeat"></figure>`:`<figure style="background-position:${i%4*100/3}% ${i<4?0:100}%"></figure>`
+const carriers={"cdek":"СДЭК","yandex":"Яндекс Доставка","post":"Почта России","fivepost":"5Post","other":"Другая служба — согласовать с продавцом"}
 let offerApplied=null
+function deliveryFields(form){
+ const delivering=form.elements.receipt.value==='delivery'
+ form.querySelector('#deliveryDetails').hidden=!delivering
+ for(const field of [form.elements.carrier,form.elements.address]){
+  field.disabled=!delivering
+  field.required=delivering
+ }
+}
+function checkoutDelivery(){
+ return `<label for="receiptMethod">Как получить заказ</label>
+ <select id="receiptMethod" name="receipt" onchange="deliveryFields(this.form)">
+ <option value="pickup">Самовывоз</option><option value="delivery">Доставка · тариф отдельно</option></select>
+ <div id="deliveryDetails" hidden>
+ <label for="carrierSelect">Служба доставки</label>
+ <select id="carrierSelect" name="carrier" disabled>
+ <option value="">Выберите службу</option>
+ ${Object.entries(carriers).map(([id,label])=>`<option value="${id}">${safe(label)}</option>`).join('')}
+ </select>
+ <label for="deliveryAddress">Город и адрес или пункт выдачи</label>
+ <input id="deliveryAddress" name="address" disabled maxlength="180" pattern=".*\\S.*" placeholder="Например, Казань, ул. Баумана, 15">
+ <small>Продавец подтвердит стоимость и срок доставки.</small>
+ </div>`
+}
 function groupKey(i){return items[i][2]+'|'+(items[i][11]||'#'+i).toLowerCase()}
 function variants(i){return Object.keys(items).map(Number).filter(x=>groupKey(x)===groupKey(i))}
 function uniqueVariants(ids){
@@ -160,7 +184,7 @@ function pricing(i){
 function product(i,s=''){let [name,price,c,color]=items[i];show(`${gallery(i)}<h2>${safe(name)}</h2>${pricing(i)} · ${safe(color)}${variantButtons(i)}<p class="desc">${safe(items[i][8])}</p>${items[i][9]?'<small>Артикул · '+safe(items[i][9])+'</small>':''}<p>${Object.values(items[i][4]).some(Boolean)?'Размер':'Нет в наличии'}</p><div class=row>${sizes(i).map(x=>`<button ${left(i,x)?"":"disabled"} class="${s==x?'on':''}" onclick="product(${i},'${x}')">${x}</button>`).join('')}</div>${s&&prefs.style?.showStock?'<small>Осталось · '+left(i,s)+' шт.</small>':''}<button class=cta ${s?'':'disabled style="opacity:.45"'} onclick="changeQty('${i}-${s}',1)">${s?'Добавить в корзину':'Выберите размер'}</button>`)}
 function changeQty(k,n){offerApplied=null;let [idx,size]=k.split("-");if(n>0&&left(idx,size)<=(cart[k]||0))return alert("Больше нет в наличии");cart[k]=(cart[k]||0)+n;if(!cart[k])delete cart[k];render();basket()}
 function basket(){if(!loaded)return alert("Дождитесь загрузки каталога");let total=0;show('<h2>Корзина</h2>'+Object.entries(cart).map(([k,n])=>{let [i,s]=k.split('-');total+=items[i][1]*n;return `<div class=row>${pic(i)}<div class=grow>${safe(items[i][0])}<br><small>${safe(items[i][3])} · ${s} · ${rub(items[i][1]*n)}</small></div><button onclick="changeQty('${k}',-1)">−</button>${n}<button onclick="changeQty('${k}',1)">+</button></div>`}).join('')+(total?`${discountUI(total)}<button class=cta onclick="checkout(${offerApplied?.total??total})">Оформить заказ</button>`:'<p>Корзина пуста</p>')+'<button style="width:100%;margin-top:10px" onclick="panel.close()">Продолжить покупки</button>')}
-function checkout(total){if(new URLSearchParams(location.search).has('preview'))return alert('Это просмотр витрины. Заказы оформляются через бота.');show(`<h2>Оформление</h2><p>Контакты и состав заказа будут переданы продавцу через Telegram. Оплата напрямую продавцу после подтверждения.<br>${[db.contact,db.delivery,db.payment].filter(Boolean).map(safe).join("<br>")}</p><form onsubmit="finish(event)"><input required pattern=".*\\S.*" placeholder="Имя" maxlength="60"><input required placeholder="Телефон или @username" maxlength="60" minlength=5><select onchange="this.nextElementSibling.hidden=!this.selectedIndex;this.nextElementSibling.required=!!this.selectedIndex"><option>Самовывоз</option><option>Доставка · тариф отдельно</option></select><input hidden placeholder="Адрес доставки" maxlength="180"><button class=cta>Отправить заказ · ${rub(total)}</button></form><button onclick="basket()">Назад</button>`)}
+function checkout(total){if(new URLSearchParams(location.search).has('preview'))return alert('Это просмотр витрины. Заказы оформляются через бота.');show(`<h2>Оформление</h2><p>Контакты и состав заказа будут переданы продавцу через Telegram. Оплата напрямую продавцу после подтверждения.<br>${[db.contact,db.delivery,db.payment].filter(Boolean).map(safe).join("<br>")}</p><form onsubmit="finish(event)"><input required pattern=".*\\S.*" placeholder="Имя" maxlength="60"><input required placeholder="Телефон или @username" maxlength="60" minlength=5>${checkoutDelivery()}<button class=cta>Отправить заказ · ${rub(total)}</button></form><button onclick="basket()">Назад</button>`)}
 const db={goods:items,contact:"",delivery:"",payment:""}
 items=[]
 const categories=['Все','Футболки','Джинсы','Худи','Трикотаж'], statuses=['Новый','Принят','Отправлен','Завершён','Отменён']
@@ -176,10 +200,12 @@ function save(){
 
 function finish(e){
  e.preventDefault()
- const [name,contact,delivery,address]=e.target.elements
+ const [name,contact]=e.target.elements
+ const {receipt,carrier,address}=e.target.elements
+ const delivering=receipt.value==="delivery"
  const app=window.Telegram?.WebApp
  if(!app||app.platform==='unknown')return alert('Откройте магазин через кнопку в чате с ботом')
- let data=JSON.stringify({promo:offerApplied?.promo,expected:offerApplied?.total,prices:Object.fromEntries(Object.keys(cart).map(k=>[k.split('-')[0],items[k.split('-')[0]][1]])),name:name.value,contact:contact.value,address:delivery.selectedIndex?address.value:'Самовывоз',cart})
+ let data=JSON.stringify({promo:offerApplied?.promo,expected:offerApplied?.total,prices:Object.fromEntries(Object.keys(cart).map(k=>[k.split('-')[0],items[k.split('-')[0]][1]])),name:name.value,contact:contact.value,receipt:receipt.value,carrier:delivering?carrier.value:undefined,address:delivering?address.value.trim():'Самовывоз',cart})
  if(new Blob([data]).size>4096)return alert('Разделите заказ на два')
  app.sendData(data)
 }
