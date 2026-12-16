@@ -80,6 +80,9 @@ dialog{overflow-wrap:anywhere}.gallery{display:flex;overflow:auto;scroll-snap-ty
  #panel .checkout :is(input,select):focus-visible{outline:2px solid currentColor;outline-offset:2px}
  #panel #deliveryDetails small{display:block;line-height:1.4;margin:2px 0}
  #panel .checkout + button{margin-top:8px}
+ #panel .pickup-note{padding:10px 0;display:grid;gap:6px;overflow-wrap:anywhere}
+ #panel .pickup-note[hidden]{display:none}
+ .tracking-number{overflow-wrap:anywhere;font-weight:600}.tracking-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0}
  @media(max-width:760px){body main{grid-template-columns:repeat(var(--mobile,2),minmax(0,1fr))}}
  </style>
 <header><img hidden alt="" id="shopLogo"><strong>Lune</strong><button aria-label="Поиск" onclick="q.hidden=!q.hidden;q.value='';render();q.focus()"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg></button><button id=fav aria-label="Избранное" onclick="only=!only;cat=0;render()"></button><button onclick="basket()" aria-label="Корзина"><svg viewBox="0 0 24 24"><path d="M4 8h16l1 13H3ZM8 10V6a4 4 0 018 0v4"/></svg> <span id=count></span></button></header><img id="coverImage" hidden alt=""><div id="announcement" hidden></div>
@@ -93,9 +96,41 @@ let prefs={};let cat=0,only=false,likes=JSON.parse(localStorage[shopID+'-likes']
 const rub=n=>n.toLocaleString('ru')+' ₽',pic=i=>items[i]?.[6]?`<figure class=custom style="background:#eee url(${items[i][6]}) center/contain no-repeat"></figure>`:`<figure style="background-position:${i%4*100/3}% ${i<4?0:100}%"></figure>`
 const carriers={"cdek":"СДЭК","yandex":"Яндекс Доставка","post":"Почта России","fivepost":"5Post","other":"Другая служба — согласовать с продавцом"}
 let offerApplied=null
+const trackingPages=Object.freeze({
+ cdek:'https://www.cdek.ru/ru/tracking/',
+ yandex:'https://dostavka.yandex.ru/ndd/tracking',
+ post:'https://www.pochta.ru/tracking',
+ fivepost:'https://fivepost.ru/tracking/'
+})
+function mapLink(pickup){
+ const url='https://yandex.ru/maps/?text='+encodeURIComponent(pickup.address)
+ return `<a href="${safe(url)}" target="_blank" rel="noopener noreferrer">Открыть на карте ↗</a>`
+}
+async function copyTracking(button){
+ try{
+  await navigator.clipboard.writeText(button.dataset.number)
+  button.textContent='Скопировано'
+ }catch{
+  const range=document.createRange(),selection=window.getSelection()
+  range.selectNodeContents(button.closest('.tracking').querySelector('.tracking-number'))
+  selection.removeAllRanges();selection.addRange(range)
+  button.textContent='Номер выделен'
+ }
+}
+function historyDetails(order){
+ const t=order.tracking
+ if(!t?.number)return order.pickup?.address?mapLink(order.pickup):''
+ const link=Object.hasOwn(trackingPages,t.carrier)?trackingPages[t.carrier]:''
+ return `<div class="tracking"><small>Трек-номер · ${safe(t.carrier==='other'?'Другая служба':carriers[t.carrier]||'Доставка')}</small>
+ <div class="tracking-number">${safe(t.number)}</div>
+ <div class="tracking-actions"><button type="button" data-number="${safe(t.number)}" onclick="copyTracking(this)">Скопировать</button>
+ ${link?`<a href="${safe(link)}" target="_blank" rel="noopener noreferrer">Отследить посылку ↗</a>`:''}</div></div>`
+}
 function deliveryFields(form){
  const delivering=form.elements.receipt.value==='delivery'
  form.querySelector('#deliveryDetails').hidden=!delivering
+ const pickup=form.querySelector('#pickupDetails')
+ if(pickup)pickup.hidden=delivering
  for(const field of [form.elements.carrier,form.elements.address]){
   field.disabled=!delivering
   field.required=delivering
@@ -105,6 +140,10 @@ function checkoutDelivery(){
  return `<label for="receiptMethod">Как получить заказ</label>
  <select id="receiptMethod" name="receipt" onchange="deliveryFields(this.form)">
  <option value="pickup">Самовывоз</option><option value="delivery">Доставка · тариф отдельно</option></select>
+ ${prefs.pickup?.address?`<div id="pickupDetails" class="pickup-note">
+ <strong>${safe(prefs.pickup.address)}</strong>
+ ${[prefs.pickup.spot,prefs.pickup.hours].filter(Boolean).map(s=>'<small>'+safe(s)+'</small>').join('')}
+ ${mapLink(prefs.pickup)}</div>`:''}
  <div id="deliveryDetails" hidden>
  <label for="carrierSelect">Служба доставки</label>
  <select id="carrierSelect" name="carrier" disabled>
@@ -171,7 +210,7 @@ async function historyView(){
   const r=await fetch(endpoint+'history',{method:'POST',headers:{'x-telegram-init':init}})
   const orders=await r.json()
   if(!r.ok)throw Error(orders)
-  main.innerHTML='<h1>Мои заказы</h1><button onclick="historyView()">Обновить</button>'+(orders.length?orders.map(o=>`<details class="past"><summary>№ ${safe(o.id)} · ${safe(o.status)} · ${rub(o.total)}<br><small>${new Date(o.created).toLocaleString('ru-RU')}</small></summary><p style="white-space:pre-wrap">${safe(o.body)}</p></details>`).join(''):'<p>Пока нет заказов</p>')
+  main.innerHTML='<h1>Мои заказы</h1><button onclick="historyView()">Обновить</button>'+(orders.length?orders.map(o=>`<details class="past"><summary>№ ${safe(o.id)} · ${safe(o.status)} · ${rub(o.total)}<br><small>${new Date(o.created).toLocaleString('ru-RU')}</small></summary><p style="white-space:pre-wrap">${safe(o.body)}</p>${historyDetails(o)}</details>`).join(''):'<p>Пока нет заказов</p>')
  }catch(e){main.innerHTML='<p>'+safe(e.message)+'</p><button onclick="historyView()">Повторить</button>'}
 }
 

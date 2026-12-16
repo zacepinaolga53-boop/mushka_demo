@@ -15,6 +15,8 @@
  @media(max-width:600px){nav{gap:14px}nav button{font-size:13px}.tool h1{font-size:24px}.actions input{padding:10px;font-size:14px}dialog footer{bottom:-30px;padding:12px 0 calc(10px + env(safe-area-inset-bottom))}dialog input,dialog select{font-size:16px}#role button{white-space:nowrap}}
  
  .bar{margin:14px 0}.bar>div+div{background:#668054;border-radius:4px;height:6px;margin-top:5px}.bar b{white-space:nowrap}.chosen{background:#e2edda!important}.batch{position:sticky;top:0;background:#fbfbfa;padding:1px 0;z-index:2}#mock{margin:10px 0;border-radius:14px}nav button.current{border-bottom-color:#232421}
+ .quick-photos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.quick-photos label{min-width:0}.quick-photos input[type=file]{min-width:0;max-width:100%;font-size:13px}
+ .restock label{display:grid;grid-template-columns:minmax(0,1fr) minmax(75px,32%);gap:10px;align-items:center}.restock label small{display:block}.restock input{width:100%;min-width:0;min-height:44px}
  </style>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <header><b id="brand">Мушка</b><div id="role"></div></header>
@@ -52,11 +54,12 @@ async function load(){
   resetBatch();data=fresh
   if(first&&!platform)tab=view==='categories'?2:view==='products'?1:0
   render()
-  if(first&&view==='add')edit()
+  if(first&&view==='add')quickProduct()
   first=false
  }
  catch(e){if(ticket!==serial)return;$('main').innerHTML='<p>'+esc(e.message)+'</p><button onclick="load()">Обновить</button>'}
 }
+const carriers={"cdek":"СДЭК","yandex":"Яндекс Доставка","post":"Почта России","fivepost":"5Post","other":"Другая служба — согласовать с продавцом"}
 let selectedIds=new Set(),batchMode=false,matching=[]
 function resetBatch(){selectedIds.clear();batchMode=false}
 function toggleBatch(){batchMode=!batchMode;selectedIds.clear();list()}
@@ -160,6 +163,63 @@ function analytics(){
  <p class="muted">Разбивка по товарам и размерам доступна для новых заказов.</p><button class="wide" onclick="load()">Обновить</button>`
 }
 
+function quickProduct(){
+ const category=categoryFilter||data.prefs.categories[0].id
+ const a=draft={photos:[],stock:stockFor(catById(category))}
+ dirtyStock=false
+ form('Новый товар',`
+ <div class="actions quick-photos">
+ <label>Снять фото<input type="file" accept="image/*" capture="environment" onchange="selectPhotos(this)"></label>
+ <label>Выбрать фото<input type="file" accept="image/*" multiple onchange="selectPhotos(this)"></label>
+ </div><div class="photos" id="photos"></div>
+ <label>Название<input name="name" required maxlength="80" placeholder="Например, джинсы прямые"></label>
+ <div class="cols"><label>Цена, ₽<input type="number" inputmode="numeric" name="price" required min="1" max="999999"></label><label>Цвет<input name="color" maxlength="35" placeholder="Необязательно"></label></div>
+ <label>Категория<select name="category" id="productCategory" onchange="selectGrid()">${options(category)}</select></label>
+ <h2>Размеры и остатки</h2>
+ <select aria-label="Сетка размеров" onchange="replaceSizes(this.value);this.value=''"><option value="">Выбрать сетку размеров</option>${presets.map(([n,v])=>'<option value="'+v+'">'+n+'</option>').join('')}</select>
+ <div class="stocks" id="stocks"></div><small id="sizeHint"></small>
+ <div class="actions"><input id="size" maxlength="6" placeholder="Свой размер"><button type="button" onclick="addSize()">Добавить</button></div>
+ <details><summary>Описание и артикул</summary><label>Описание<textarea name="details" maxlength="800"></textarea></label><label>Артикул<input name="sku" maxlength="48"></label></details>
+ <label class="check"><input type="checkbox" name="active" checked> Показать на витрине</label>`,
+ async v=>{
+  if(!a.photos.length)throw Error('Добавьте хотя бы одно фото')
+  if(!Object.keys(a.stock).length||!v.name.trim())throw Error('Введите название и добавьте размер')
+  await call('product',{...a,name:v.name.trim(),price:+v.price,color:v.color.trim()||'Без указания цвета',category:+v.category,details:v.details,sku:v.sku,active:v.active==='on'})
+  query='';filter='all';categoryFilter=0;tab=1
+ },'Сохранить товар')
+ stocks();photos()
+}
+function restock(id){
+ const a=data.items.find(x=>x.id===id)
+ if(!a||!Object.keys(a.stock).length)return
+ form('Пополнить остатки',`<p>${esc(a.name)} · ${esc(a.color)}</p>
+ <div class="restock">${Object.entries(a.stock).map(([size,n])=>`<label><span><b>${esc(size)}</b><small>Сейчас ${n} шт.</small></span><input name="add-${esc(size)}" aria-label="Добавить к размеру ${esc(size)}" type="number" inputmode="numeric" min="0" max="${999-n}" placeholder="+0" ${n===999?'disabled':''}></label>`).join('')}</div>`,async v=>{
+  const add=Object.fromEntries(Object.entries(v).filter(([k,n])=>k.startsWith('add-')&&+n>0).map(([k,n])=>[k.slice(4),+n]))
+  if(!Object.keys(add).length)throw Error('Укажите, сколько штук добавить')
+  await call('restock',{id,version_no:a.version_no,add})
+ },'Пополнить')
+}
+function pickupForm(){
+ const p=structuredClone(data.prefs), pickup=p.pickup||{}
+ const field=(key,label,len,hint)=>`<label>${label}<input name="${key}" maxlength="${len}" value="${esc(pickup[key])}" placeholder="${hint}"></label>`
+ form('Самовывоз',
+ field('address','Адрес для карты',160,'Москва, МКАД, 14-й километр, 30')+
+ field('spot','Линия, павильон или ориентир',100,'Линия 5, павильон 12')+
+ field('hours','Часы работы',100,'Пн–Вс, 9:00–17:00')+
+ '<small>Покупатель увидит эти данные при выборе самовывоза. Оставьте все поля пустыми, чтобы скрыть адрес.</small>',
+ v=>saveProfile({...p,pickup:v}))
+}
+function editTracking(id){
+ const o=data.orders.find(x=>x.id===id)
+ if(!o?.canTrack)return
+ const carrier=o.tracking?.carrier||o.carrier
+ form('Трек-номер',`<p>Заказ № ${esc(id)}</p>
+ <label>Служба доставки<select name="carrier"><option value="">Выберите службу</option>${Object.entries(carriers).map(([k,n])=>`<option value="${esc(k)}" ${k===carrier?'selected':''}>${esc(k==='other'?'Другая служба':n)}</option>`).join('')}</select></label>
+ <label>Трек-номер<input name="number" autocapitalize="characters" spellcheck="false" maxlength="64" value="${esc(o.tracking?.number)}" placeholder="Введите номер отправления"></label>
+ <small>${o.tracking?'Чтобы удалить номер, очистите поле и сохраните.':'После сохранения номер появится у покупателя в «Моих заказах».'}</small>`,
+ v=>call('tracking',{id,number:v.number,carrier:v.carrier}))
+}
+
 const view=new URLSearchParams(location.search).get('view')||'seller'
 const platform=view==='owner'
 let activeShop=shopID,rootView=platform,first=true,range=0,statusFilter='',orderQuery='',sortBy='recent',serial=0
@@ -201,7 +261,7 @@ function period(){
 }
 function preview(id){
  const u=new URL('index.html',location.href)
- u.search='?shop='+id+'&v=6&preview=1'
+ u.search='?shop='+id+'&v=9&preview=1'
  if(demo)return toast('Предпросмотр витрины доступен в Telegram')
  if(tg?.openLink)tg.openLink(u.href)
  else window.open(u.href,'_blank','noopener')
@@ -214,7 +274,7 @@ function render(){
  $('tabs').innerHTML=['Главная','Товары','Категории','Заказы','Настройки','Промокоды','Аналитика'].map((name,i)=>`<button class="${i===tab?'current':''}" onclick="page(${i})">${name}</button>`).join('')
  $('tabs').querySelector('.current')?.scrollIntoView({block:'nearest',inline:'center'})
  const main=$('main')
- const add='<button class="primary" onclick="edit()">＋ Товар</button>'
+ const add='<button class="primary" onclick="quickProduct()">＋ Товар</button>'
  const addcat='<button onclick="newCategory()">＋ Категория</button>'
  const a=data.items
  if(tab===6)return analytics();if(tab===5)return offers();if(tab===0){
@@ -246,13 +306,15 @@ function render(){
   $('orderStatus').value=statusFilter;ordersList()
  }else{
   main.innerHTML='<div class="tool"><h1>Настройки</h1></div>'+
-   action('Дизайн витрины','','design()')+action('Название, логотип и оформление','','settings()')+action('Контакты, доставка и оплата','','settings(0,true)')+action('Управление категориями',p.categories.length,'page(2)')+action('Посмотреть витрину','↗','preview(activeShop)')+
+   action('Дизайн витрины','','design()')+action('Название, логотип и оформление','','settings()')+action('Адрес и часы самовывоза','','pickupForm()')+action('Контакты, доставка и оплата','','settings(0,true)')+action('Управление категориями',p.categories.length,'page(2)')+action('Посмотреть витрину','↗','preview(activeShop)')+
    '<p class="muted">Остатки списываются при принятии новых заказов. Для продаж вне магазина обновляйте их в карточке.</p>'
  }
 }
 function ordersList(){
  const rows=visibleOrders().filter(o=>(!statusFilter||statusFilter===o.status)&&(o.id+' '+o.body).toLowerCase().includes(orderQuery.trim().toLowerCase()))
- $('orderRows').innerHTML=rows.map(o=>`<details><summary>№ ${esc(o.id)} · ${esc(o.status)} · ${rub(o.total)}<small>${new Date(o.created).toLocaleString('ru-RU')}</small></summary><p class="pre">${esc(o.body)}</p></details>`).join('')||'<p>Заказов нет</p>'
+ $('orderRows').innerHTML=rows.map(o=>`<details><summary>№ ${esc(o.id)} · ${esc(o.status)} · ${rub(o.total)}<small>${new Date(o.created).toLocaleString('ru-RU')}</small></summary><p class="pre">${esc(o.body)}</p>
+ ${o.tracking?'<p>Трек-номер · '+esc(o.tracking.number)+'</p>':''}
+ ${o.canTrack?'<button type="button" data-order="'+esc(o.id)+'" onclick="editTracking(this.dataset.order)">'+(o.tracking?'Изменить трек-номер':'Добавить трек-номер')+'</button>':''}</details>`).join('')||'<p>Заказов нет</p>'
 }
 function renderOwner(){
  $('brand').textContent='Мушка';$('role').textContent='Владелец платформы'
@@ -441,7 +503,7 @@ function edit(id,copy){
  <label>Сетка размеров<select id="catGrid">${gridOptions()}</select></label>
  <div class="actions"><button type="button" onclick="$('inlineCategory').hidden=true">Отмена</button><button type="button" class="primary" id="saveCat" onclick="submitCategory()">Создать</button></div><small class="error" id="catError"></small></section>
  <div class="cols"><label>Цвет<input name="color" maxlength="35" required value="${esc(a.color)}"></label><label>Артикул<input name="sku" maxlength="48" value="${esc(a.sku)}"></label></div>
- <h2>Размеры и остатки</h2>
+ <h2>Размеры и остатки</h2>${id!=null?'<button type="button" class="wide" onclick="restock('+id+')">＋ Пополнить остатки</button>':''}
  <select aria-label="Сетка размеров" onchange="replaceSizes(this.value);this.value=''"><option value="">Выбрать сетку размеров</option>${presets.map(([n,v])=>'<option value="'+v+'">'+n+'</option>').join('')}</select>
  <div class="actions"><input id="amount" inputmode="numeric" placeholder="Кол-во на размер"><button type="button" onclick="fillStocks()">Задать всем</button></div>
  <div class="stocks" id="stocks"></div><small id="sizeHint"></small>
