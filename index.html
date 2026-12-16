@@ -72,6 +72,14 @@ dialog{overflow-wrap:anywhere}.gallery{display:flex;overflow:auto;scroll-snap-ty
  body nav button,body small,body p,body del,body .desc{color:var(--soft,#686864)}body.dark button:not(.on):not(.cta):not(.heart),body.dark input,body.dark select{color:#222;background:#eee}body.dark header button,body.dark nav button{background:transparent!important;color:#eee!important}body.dark #announcement{color:#222}body.dark article button:first-child{background:none!important;color:#fff!important}body.dark .heart{color:#222}body.dark .sale{color:#f4ad8b!important}
  body button.cta,body dialog .row button,.variants button,#coverImage{border-radius:var(--curve,12px)}.variants{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}.variants button{padding:10px}
  #coverImage{width:100%;max-height:360px;object-fit:cover;margin-top:14px}.past{border-bottom:1px solid #ccc;padding:18px 0;overflow-wrap:anywhere}.past summary{cursor:pointer}#promoField{min-width:0;margin:0}article button span{overflow-wrap:anywhere}
+ #panel .checkout,#panel #deliveryDetails{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+ #panel #deliveryDetails[hidden]{display:none}
+ #panel .checkout label{display:block;font-size:.875rem;font-weight:600;line-height:1.35;margin-top:4px}
+ #panel .checkout :is(input,select){display:block;box-sizing:border-box;width:100%;min-width:0;min-height:44px;margin:0;padding:10px 14px;font-size:16px;border-radius:var(--curve,12px)}
+ #panel .checkout select{padding-inline-end:30px}
+ #panel .checkout :is(input,select):focus-visible{outline:2px solid currentColor;outline-offset:2px}
+ #panel #deliveryDetails small{display:block;line-height:1.4;margin:2px 0}
+ #panel .checkout + button{margin-top:8px}
  @media(max-width:760px){body main{grid-template-columns:repeat(var(--mobile,2),minmax(0,1fr))}}
  </style>
 <header><img hidden alt="" id="shopLogo"><strong>Lune</strong><button aria-label="Поиск" onclick="q.hidden=!q.hidden;q.value='';render();q.focus()"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg></button><button id=fav aria-label="Избранное" onclick="only=!only;cat=0;render()"></button><button onclick="basket()" aria-label="Корзина"><svg viewBox="0 0 24 24"><path d="M4 8h16l1 13H3ZM8 10V6a4 4 0 018 0v4"/></svg> <span id=count></span></button></header><img id="coverImage" hidden alt=""><div id="announcement" hidden></div>
@@ -101,10 +109,10 @@ function checkoutDelivery(){
  <label for="carrierSelect">Служба доставки</label>
  <select id="carrierSelect" name="carrier" disabled>
  <option value="">Выберите службу</option>
- ${Object.entries(carriers).map(([id,label])=>`<option value="${id}">${safe(label)}</option>`).join('')}
+ ${Object.entries(carriers).map(([id,label])=>`<option value="${id}">${safe(id==='other'?'Другая служба':label)}</option>`).join('')}
  </select>
- <label for="deliveryAddress">Город и адрес или пункт выдачи</label>
- <input id="deliveryAddress" name="address" disabled maxlength="180" pattern=".*\\S.*" placeholder="Например, Казань, ул. Баумана, 15">
+ <label for="deliveryAddress">Город и адрес или ПВЗ</label>
+ <input id="deliveryAddress" name="address" disabled maxlength="180" pattern=".*\\S.*" placeholder="Казань, ул. Баумана, 15">
  <small>Продавец подтвердит стоимость и срок доставки.</small>
  </div>`
 }
@@ -184,7 +192,7 @@ function pricing(i){
 function product(i,s=''){let [name,price,c,color]=items[i];show(`${gallery(i)}<h2>${safe(name)}</h2>${pricing(i)} · ${safe(color)}${variantButtons(i)}<p class="desc">${safe(items[i][8])}</p>${items[i][9]?'<small>Артикул · '+safe(items[i][9])+'</small>':''}<p>${Object.values(items[i][4]).some(Boolean)?'Размер':'Нет в наличии'}</p><div class=row>${sizes(i).map(x=>`<button ${left(i,x)?"":"disabled"} class="${s==x?'on':''}" onclick="product(${i},'${x}')">${x}</button>`).join('')}</div>${s&&prefs.style?.showStock?'<small>Осталось · '+left(i,s)+' шт.</small>':''}<button class=cta ${s?'':'disabled style="opacity:.45"'} onclick="changeQty('${i}-${s}',1)">${s?'Добавить в корзину':'Выберите размер'}</button>`)}
 function changeQty(k,n){offerApplied=null;let [idx,size]=k.split("-");if(n>0&&left(idx,size)<=(cart[k]||0))return alert("Больше нет в наличии");cart[k]=(cart[k]||0)+n;if(!cart[k])delete cart[k];render();basket()}
 function basket(){if(!loaded)return alert("Дождитесь загрузки каталога");let total=0;show('<h2>Корзина</h2>'+Object.entries(cart).map(([k,n])=>{let [i,s]=k.split('-');total+=items[i][1]*n;return `<div class=row>${pic(i)}<div class=grow>${safe(items[i][0])}<br><small>${safe(items[i][3])} · ${s} · ${rub(items[i][1]*n)}</small></div><button onclick="changeQty('${k}',-1)">−</button>${n}<button onclick="changeQty('${k}',1)">+</button></div>`}).join('')+(total?`${discountUI(total)}<button class=cta onclick="checkout(${offerApplied?.total??total})">Оформить заказ</button>`:'<p>Корзина пуста</p>')+'<button style="width:100%;margin-top:10px" onclick="panel.close()">Продолжить покупки</button>')}
-function checkout(total){if(new URLSearchParams(location.search).has('preview'))return alert('Это просмотр витрины. Заказы оформляются через бота.');show(`<h2>Оформление</h2><p>Контакты и состав заказа будут переданы продавцу через Telegram. Оплата напрямую продавцу после подтверждения.<br>${[db.contact,db.delivery,db.payment].filter(Boolean).map(safe).join("<br>")}</p><form onsubmit="finish(event)"><input required pattern=".*\\S.*" placeholder="Имя" maxlength="60"><input required placeholder="Телефон или @username" maxlength="60" minlength=5>${checkoutDelivery()}<button class=cta>Отправить заказ · ${rub(total)}</button></form><button onclick="basket()">Назад</button>`)}
+function checkout(total){if(new URLSearchParams(location.search).has('preview'))return alert('Это просмотр витрины. Заказы оформляются через бота.');show(`<h2>Оформление</h2><p>Контакты и состав заказа будут переданы продавцу через Telegram. Оплата напрямую продавцу после подтверждения.<br>${[db.contact,db.delivery,db.payment].filter(Boolean).map(safe).join("<br>")}</p><form class="checkout" onsubmit="finish(event)"><input required pattern=".*\\S.*" placeholder="Имя" maxlength="60"><input required placeholder="Телефон или @username" maxlength="60" minlength=5>${checkoutDelivery()}<button class=cta>Отправить заказ · ${rub(total)}</button></form><button onclick="basket()">Назад</button>`)}
 const db={goods:items,contact:"",delivery:"",payment:""}
 items=[]
 const categories=['Все','Футболки','Джинсы','Худи','Трикотаж'], statuses=['Новый','Принят','Отправлен','Завершён','Отменён']
