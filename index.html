@@ -302,6 +302,7 @@ async function refreshCatalog(){
    if(!left(id,size))delete cart[k]
    else cart[k]=Math.min(cart[k],left(id,size))
   }
+  const openItem=new URLSearchParams(location.search).get("item");if(!loaded&&openItem!==null&&/^\d+$/.test(openItem)&&items[+openItem])product(+openItem);
   loaded=true
   render()
  }catch{

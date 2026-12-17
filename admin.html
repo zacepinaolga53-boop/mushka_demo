@@ -172,6 +172,11 @@ function quickProduct(){
  <label>Снять фото<input type="file" accept="image/*" capture="environment" onchange="selectPhotos(this)"></label>
  <label>Выбрать фото<input type="file" accept="image/*" multiple onchange="selectPhotos(this)"></label>
  </div><div class="photos" id="photos"></div>
+ <details><summary>Заполнить по фото с ИИ</summary>
+ <p>Первое фото и заметка будут отправлены в OpenAI. Проверьте предложение перед публикацией.</p>
+ <label>Что важно указать<textarea id="aiNote" maxlength="400" placeholder="Например, есть утепление"></textarea></label>
+ <button type="button" onclick="cardSuggestion(this)">Предложить заполнение</button>
+ <div id="aiOffer" aria-live="polite"></div></details>
  <label>Название<input name="name" required maxlength="80" placeholder="Например, джинсы прямые"></label>
  <div class="cols"><label>Цена, ₽<input type="number" inputmode="numeric" name="price" required min="1" max="999999"></label><label>Цвет<input name="color" maxlength="35" placeholder="Необязательно"></label></div>
  <label>Категория<select name="category" id="productCategory" onchange="selectGrid()">${options(category)}</select></label>
@@ -188,6 +193,32 @@ function quickProduct(){
   query='';filter='all';categoryFilter=0;tab=1
  },'Сохранить товар')
  stocks();photos()
+}
+async function cardSuggestion(button){
+ const f=button.form,box=f.querySelector('#aiOffer'),photo=draft.photos[0]
+ box.replaceChildren()
+ if(!photo){box.textContent='Сначала добавьте фото товара';return}
+ button.disabled=true;box.textContent='Готовим предложение…'
+ try{
+  const result=await call('suggest-card',{photo,notes:f.querySelector('#aiNote').value})
+  if(!box.isConnected||draft.photos[0]!==photo){if(box.isConnected)box.textContent='Фото изменилось. Запросите предложение заново.';return}
+  const v=result.draft
+  const existing=data.prefs.categories.find(c=>c.name.toLowerCase()===v.category.toLowerCase())
+  box.innerHTML='<p><strong>'+esc(v.name)+'</strong><br>'+esc(v.color)+' · '+esc(v.category)+'</p><p>'+esc(v.details)+'</p><small>Осталось запросов сегодня: '+Number(result.left)+'</small>'
+  const btn=document.createElement('button');btn.type='button'
+  btn.textContent=!existing&&v.category?'Применить и создать категорию «'+v.category+'»':'Применить к карточке'
+  box.append(btn);btn.onclick=async()=>{
+   btn.disabled=true
+   try{
+    const id=existing?.id||(v.category?await addCategory(v.category,autoGrid(v.category)):null)
+    if(!box.isConnected)return
+    if(id){f.elements.category.innerHTML=options(id);f.elements.category.value=String(id);selectGrid()}
+    f.elements.name.value=v.name;f.elements.color.value=v.color;f.elements.details.value=v.details
+    box.textContent='Заполнено. Проверьте поля, цену и остатки.'
+   }catch(e){btn.disabled=false;toast(e.message)}
+  }
+ }catch(e){box.textContent=e.message}
+ finally{button.disabled=false}
 }
 function restock(id){
  const a=data.items.find(x=>x.id===id)
